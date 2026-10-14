@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="theme-color" content="#4a6fa5">
-    <title>多帳冊智能記帳程式 (預支預收版) v20260924-final</title>
+    <title>多帳冊智能記帳程式 (雲端即時同步版) v20261014</title>
     <style>
         :root {
             --primary-color: #4a6fa5;
@@ -135,6 +135,29 @@
         .expense-stat { color: #ff6b6b !important; }
         .balance-positive { color: #51cf66 !important; }
         .balance-negative { color: #ff6b6b !important; }
+        .no-cloud-banner {
+            background: #fff3cd;
+            border: 1px solid #ffe69c;
+            color: #856404;
+            padding: 10px 14px;
+            border-radius: var(--border-radius);
+            margin-bottom: 15px;
+            font-size: 0.85rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+        }
+        .no-cloud-banner button {
+            background: var(--primary-color);
+            color: #fff;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 8px;
+            font-size: 0.8rem;
+            cursor: pointer;
+            white-space: nowrap;
+        }
         .tabs {
             display: flex;
             gap: 8px;
@@ -479,6 +502,24 @@
             margin-left: 10px;
         }
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        /* 全螢幕載入遮罩 */
+        .loading-overlay {
+            position: fixed; inset: 0;
+            background: #f0f2f5;
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            gap: 18px; z-index: 99999;
+            transition: opacity 0.25s;
+        }
+        .loading-overlay.hidden { display: none; }
+        .spinner-lg {
+            width: 46px; height: 46px;
+            border: 4px solid rgba(74,111,165,0.15);
+            border-top-color: var(--primary-color);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+        .loading-text { color: var(--primary-color); font-weight: 600; font-size: 0.95rem; text-align: center; padding: 0 20px; }
         @media (max-width: 480px) {
             .book-list { grid-template-columns: 1fr 1fr; }
             .header-stats { gap: 5px; }
@@ -617,12 +658,20 @@
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
 </head>
 <body>
+
+<!-- 全螢幕載入遮罩 -->
+<div id="loadingOverlay" class="loading-overlay hidden">
+    <div class="spinner-lg"></div>
+    <div class="loading-text" id="loadingText">正在從雲端載入資料…</div>
+    <button class="btn hidden" id="loadingRetryBtn" style="width:auto; padding:8px 22px;">重試</button>
+</div>
+
 <div class="container">
     <header>
         <div class="header-content">
             <div class="header-top">
                 <div style="flex: 1;">
-                    <h1>📒 智能記帳 <span style="font-size: 0.8rem; font-weight: normal; opacity: 0.8;">預支版</span> <span class="app-version">v20260924</span></h1>
+                    <h1>📒 智能記帳 <span style="font-size: 0.8rem; font-weight: normal; opacity: 0.8;">雲端版</span> <span class="app-version">v20261014</span></h1>
                     <div class="date-display" id="currentDate">
                         <div class="date-left"><span id="currentDateText"></span></div>
                         <div class="book-total-balance" id="bookTotalBalance">帳冊結餘: 0</div>
@@ -637,6 +686,12 @@
             </div>
         </div>
     </header>
+
+    <div id="noCloudBanner" class="no-cloud-banner hidden">
+        <span>⚠️ 尚未設定雲端同步，資料不會被保存</span>
+        <button id="openCloudFromBannerBtn">立即設定</button>
+    </div>
+
     <div class="tabs">
         <button class="tab-btn active" data-tab="records">📋 列表</button>
         <button class="tab-btn hidden" data-tab="record" id="recordTabBtn">📝 記帳</button>
@@ -645,6 +700,7 @@
         <button class="tab-btn" data-tab="summary">📊 統計</button>
         <button class="tab-btn" data-tab="data">⚙️ 設定</button>
     </div>
+
     <!-- 列表頁籤 -->
     <div class="tab-content active" id="records-tab">
         <div class="list-action-bar">
@@ -663,6 +719,7 @@
         <div id="recordsInfoText" style="margin-bottom:10px; font-size:0.85rem; color:#666;"></div>
         <div id="recordsList" class="record-list"></div>
     </div>
+
     <!-- 記帳頁籤 -->
     <div class="tab-content" id="record-tab">
         <div class="form-title"><h2 id="formModeTitle">新增記錄</h2><button id="cancelEditBtn" class="btn btn-cancel" style="width: auto; padding: 5px 10px;">取消</button></div>
@@ -677,9 +734,11 @@
             <div class="btn-group"><button type="submit" class="btn btn-success" id="submitFormBtn">💾 保存</button><button type="button" class="btn" id="resetFormBtn" style="background:#ddd; color:#333">重置</button></div>
         </form>
     </div>
+
     <!-- 帳冊頁籤 -->
     <div class="tab-content" id="books-tab"><div class="form-title"><h2>帳冊管理</h2><button class="btn btn-success" id="showAddBookModalBtn" style="width: auto;">＋ 新增帳冊</button></div><div id="bookListContainer" class="book-list"></div></div>
-    <!-- 科目頁籤 (優化左右佈局) -->
+
+    <!-- 科目頁籤 -->
     <div class="tab-content" id="categories-tab">
         <div class="form-title"><h2>📚 科目管理</h2></div>
         <div class="categories-layout">
@@ -701,22 +760,39 @@
             </div>
         </div>
     </div>
+
     <!-- 統計頁籤 -->
     <div class="tab-content" id="summary-tab">
         <div class="filter-section"><div class="form-row"><div class="form-group"><label>年份</label><select id="summaryYear"><option value="">全部</option></select></div><div class="form-group"><label>月份</label><select id="summaryMonth"><option value="">全部</option><option value="01">1月</option><option value="02">2月</option><option value="03">3月</option><option value="04">4月</option><option value="05">5月</option><option value="06">6月</option><option value="07">7月</option><option value="08">8月</option><option value="09">9月</option><option value="10">10月</option><option value="11">11月</option><option value="12">12月</option></select></div></div><div class="form-group"><label>帳冊 (預設跨帳冊)</label><select id="summaryBook"><option value="">全部</option></select></div><button class="btn" id="runSummaryBtn">📊 產生報表</button></div>
         <div id="summaryResults" class="hidden"><div class="summary-grid"><div class="summary-item"><div class="summary-label">總收入</div><div class="summary-val" id="sumIncome" style="color:var(--success-color)">0</div></div><div class="summary-item"><div class="summary-label">總支出</div><div class="summary-val" id="sumExpense" style="color:var(--accent-color)">0</div></div><div class="summary-item"><div class="summary-label">淨利</div><div class="summary-val" id="sumNet">0</div></div></div><h3 style="font-size:1rem; margin:10px 0;">支出分佈</h3><div id="expenseCatChart"></div><h3 style="font-size:1rem; margin:20px 0 10px;">收入分佈</h3><div id="incomeCatChart"></div></div>
     </div>
+
     <!-- 設定頁籤 -->
-    <div class="tab-content" id="data-tab"><h3>資料維護</h3><div class="btn-group" style="flex-direction:column;"><button class="btn btn-info" id="exportDataBtn">📤 匯出資料 (JSON)</button><button class="btn btn-warning" onclick="document.getElementById('importFile').click()">📥 匯入資料 (JSON)</button><input type="file" id="importFile" accept=".json" class="hidden"><button class="btn btn-danger" id="clearAllDataBtn" style="margin-top:20px;">⚠️ 清除所有資料</button></div></div>
+    <div class="tab-content" id="data-tab">
+        <h3>資料維護</h3>
+        <div class="firebase-info" style="margin-bottom:15px;">
+            ℹ️ 本機不儲存任何記帳資料，所有異動會即時寫入雲端。建議仍定期使用「匯出資料」備份。
+        </div>
+        <div class="btn-group" style="flex-direction:column;">
+            <button class="btn btn-info" id="exportDataBtn">📤 匯出資料 (JSON 備份)</button>
+            <button class="btn btn-warning" onclick="document.getElementById('importFile').click()">📥 匯入資料 (JSON)</button>
+            <input type="file" id="importFile" accept=".json" class="hidden">
+            <button class="btn btn-danger" id="clearAllDataBtn" style="margin-top:20px;">⚠️ 清除所有資料（雲端）</button>
+        </div>
+    </div>
 </div>
+
 <!-- 各種 Modal -->
 <div id="bookModal" class="modal"><div class="modal-content"><div style="display:flex; justify-content:space-between;"><h3 id="bookModalTitle">新增帳冊</h3><span class="close-modal" style="font-size:1.5rem; cursor:pointer;" onclick="document.getElementById('bookModal').classList.remove('show')">&times;</span></div><form id="bookForm"><input type="hidden" id="bookId"><div class="form-group"><label>名稱</label><input type="text" id="bookName" required></div><div class="form-group"><label>用途</label><input type="text" id="bookPurpose"></div><div class="form-row"><div class="form-group"><label>幣別</label><select id="bookCurrency" required><option value="TWD">台幣 (TWD)</option><option value="USD">美金 (USD)</option><option value="JPY">日圓 (JPY)</option><option value="CNY">人民幣 (CNY)</option><option value="EUR">歐元 (EUR)</option></select></div><div class="form-group"><label>期初金額</label><input type="number" id="bookInitialBalance" step="0.01" value="0"></div></div><button type="submit" class="btn btn-success">儲存</button></form></div></div>
-<div id="cloudModal" class="modal"><div class="modal-content"><div style="display:flex; justify-content:space-between;"><h3>☁️ Firebase 雲端同步設定</h3><span class="close-modal" style="font-size:1.5rem; cursor:pointer;" onclick="document.getElementById('cloudModal').classList.remove('show')">&times;</span></div><div class="firebase-status"><div id="firebaseStatusDot" class="status-dot status-disconnected"></div><span id="firebaseStatusText">未連線</span></div><div class="firebase-info"><p><strong>如何設定：</strong></p><p>1. 前往 Firebase 控制台</p><p>2. 建立專案並取得設定</p><p>3. 貼到下方文字框</p><p style="color:#4a6fa5;">✅ 連線後：開啟程式自動下載雲端資料，任何異動立即同步上傳。</p></div><div class="form-group"><label>Firebase 配置 JSON</label><textarea id="firebaseConfigJson" class="config-textarea" placeholder='{"apiKey":"...","authDomain":"...","databaseURL":"...","projectId":"..."}'></textarea></div><div class="form-group"><label>資料庫路徑</label><input type="text" id="firebasePath" value="/moneyTracker"></div><div id="syncStatus" style="margin-bottom:10px;"></div><div class="btn-group" style="flex-direction:column;"><button class="btn btn-success" id="saveFirebaseSettingsBtn">儲存並連線</button><button class="btn btn-info" id="syncNowBtn">立即同步</button><button class="btn btn-warning" id="clearCloudDataBtn">清空雲端資料</button><button class="btn btn-danger" id="disconnectFirebaseBtn">中斷連線</button></div></div></div>
+<div id="cloudModal" class="modal"><div class="modal-content"><div style="display:flex; justify-content:space-between;"><h3>☁️ Firebase 雲端同步設定</h3><span class="close-modal" style="font-size:1.5rem; cursor:pointer;" onclick="document.getElementById('cloudModal').classList.remove('show')">&times;</span></div><div class="firebase-status"><div id="firebaseStatusDot" class="status-dot status-disconnected"></div><span id="firebaseStatusText">未連線</span></div><div class="firebase-info"><p><strong>如何設定：</strong></p><p>1. 前往 Firebase 控制台</p><p>2. 建立專案並取得設定</p><p>3. 貼到下方文字框</p><p style="color:#4a6fa5;">✅ 連線後：開啟程式自動下載雲端資料；本機任何異動即時上傳雲端。</p><p style="color:#ff6b6b;">⚠️ 本機不保存記帳資料，請務必設定雲端。</p></div><div class="form-group"><label>Firebase 配置 JSON</label><textarea id="firebaseConfigJson" class="config-textarea" placeholder='{"apiKey":"...","authDomain":"...","databaseURL":"...","projectId":"..."}'></textarea></div><div class="form-group"><label>資料庫路徑</label><input type="text" id="firebasePath" value="/moneyTracker"></div><div id="syncStatus" style="margin-bottom:10px;"></div><div class="btn-group" style="flex-direction:column;"><button class="btn btn-success" id="saveFirebaseSettingsBtn">儲存並連線</button><button class="btn btn-info" id="syncNowBtn">🔄 重新從雲端下載</button><button class="btn btn-warning" id="clearCloudDataBtn">清空雲端資料</button><button class="btn btn-danger" id="disconnectFirebaseBtn">中斷連線</button></div></div></div>
 <div id="detailModal" class="modal"><div class="modal-content"><div style="display:flex; justify-content:space-between;"><h3 id="detailTitle">記錄詳情</h3><span class="close-modal" style="font-size:1.5rem; cursor:pointer;" onclick="document.getElementById('detailModal').classList.remove('show')">&times;</span></div><div id="detailContent"></div><div class="btn-group"><button class="btn btn-warning" id="editDetailBtn">編輯</button><button class="btn btn-danger" id="deleteDetailBtn">刪除</button></div></div></div>
 <div id="notification" class="notification"></div>
 
 <script>
+// ============================================================
 // ---------- 核心資料 ----------
+// ---------- 本機僅保存 Firebase 連線設定，不保存任何記帳資料 ----------
+// ============================================================
 const DEFAULT_CATEGORIES = {
     '飲食': ['早餐', '午餐', '晚餐', '飲料', '零食'],
     '交通': ['公車', '捷運', '計程車', '油資', '停車費'],
@@ -726,13 +802,27 @@ const DEFAULT_CATEGORIES = {
     '其他': ['醫療', '教育', '禮物', '捐款']
 };
 const BASE_RATES = { 'TWD':1, 'USD':32.5, 'CNY':4.5, 'JPY':0.22, 'EUR':35.0 };
-const appState = { records: [], categories: {}, categoriesOrder: [], accountBooks: [], editingRecordId: null, editingBookId: null, currentMainCat: null, firebaseConfig: null, firebasePath: '/moneyTracker', currentDetailId: null };
+
+const appState = {
+    records: [],
+    categories: {},
+    categoriesOrder: [],
+    accountBooks: [],
+    editingRecordId: null,
+    editingBookId: null,
+    currentMainCat: null,
+    firebaseConfig: null,
+    firebasePath: '/moneyTracker',
+    currentDetailId: null
+};
 let firebaseApp = null, firebaseDB = null;
 
-// ---------- 雲端自動同步狀態 ----------
-let cloudSyncTimer = null;      // 異動後延遲上傳計時器
+// ---------- 雲端即時同步狀態 ----------
+let cloudSyncTimer = null;      // 異動後極短延遲上傳計時器
 let cloudUploading = false;     // 上傳中旗標
 let cloudUploadPending = false; // 上傳中又有異動，結束後補傳
+let cloudRetryTimer = null;     // 失敗自動重試
+let cloudSaveFailed = false;
 
 // ---------- 工具函數 ----------
 const utils = {
@@ -741,20 +831,53 @@ const utils = {
     getTime: () => new Date().toLocaleTimeString('zh-TW', { hour12: false }).substr(0,5),
     formatMoney: (amount, currency='TWD') => new Intl.NumberFormat('zh-TW', { minimumFractionDigits: currency==='JPY'?0:2, maximumFractionDigits:2 }).format(amount),
     showNotify: (msg, type='success') => { let el=document.getElementById('notification'); el.textContent=msg; el.className=`notification show ${type}`; setTimeout(()=>el.classList.remove('show'),2500); },
-    // skipCloud = true 時只寫本地（用於雲端資料套用時避免回傳迴圈）
+
+    /**
+     * 資料異動入口。
+     * 本機完全不寫入 localStorage，只負責「即時」把最新狀態推上雲端。
+     * skipCloud = true 用於雲端資料套用後的內部流程，避免回傳迴圈。
+     */
     save: (skipCloud = false) => {
-        localStorage.setItem('acc_records',JSON.stringify(appState.records));
-        localStorage.setItem('acc_categories',JSON.stringify(appState.categories));
-        localStorage.setItem('acc_categories_order',JSON.stringify(appState.categoriesOrder));
-        localStorage.setItem('acc_books',JSON.stringify(appState.accountBooks));
-        localStorage.setItem('acc_firebase_config',JSON.stringify(appState.firebaseConfig));
-        localStorage.setItem('acc_firebase_path',appState.firebasePath);
-        // 任何資料異動 → 立即排程同步到雲端
-        if (!skipCloud && firebaseDB) scheduleCloudSync();
+        if (!skipCloud && firebaseDB) scheduleCloudSync(60);
     },
     getTodayString: () => utils.getToday()
 };
+
+// ---------- Firebase 連線設定（本機唯一保存的東西） ----------
+function saveFirebaseConfig(){
+    try{
+        if(appState.firebaseConfig) localStorage.setItem('acc_firebase_config', JSON.stringify(appState.firebaseConfig));
+        else localStorage.removeItem('acc_firebase_config');
+        localStorage.setItem('acc_firebase_path', appState.firebasePath || '/moneyTracker');
+    }catch(e){}
+}
+function loadFirebaseConfig(){
+    try{
+        const cfg = localStorage.getItem('acc_firebase_config');
+        const pth = localStorage.getItem('acc_firebase_path');
+        if(cfg) appState.firebaseConfig = JSON.parse(cfg);
+        if(pth) appState.firebasePath = pth;
+    }catch(e){}
+}
+
+// ---------- 載入遮罩 ----------
+function showLoading(msg){
+    document.getElementById('loadingText').textContent = msg || '載入中…';
+    document.getElementById('loadingRetryBtn').classList.add('hidden');
+    document.getElementById('loadingOverlay').classList.remove('hidden');
+}
+function hideLoading(){
+    document.getElementById('loadingOverlay').classList.add('hidden');
+}
+function showLoadingError(msg){
+    document.getElementById('loadingText').textContent = msg;
+    document.getElementById('loadingRetryBtn').classList.remove('hidden');
+    document.getElementById('loadingOverlay').classList.remove('hidden');
+}
+
+// ---------- 餘額與統計 ----------
 function isFutureRecord(dateStr) { return dateStr > utils.getTodayString(); }
+
 function calculateBookBalance(bookId, includeInitial=true) {
     const book = appState.accountBooks.find(b=>b.id===bookId);
     if(!book) return 0;
@@ -780,6 +903,8 @@ function updateHeaderStats() {
     el.className=bal>=0?'stat-value balance-positive':'stat-value balance-negative';
     document.getElementById('bookTotalBalance').textContent=`帳冊結餘: ${utils.formatMoney(calculateTotalBookBalanceInTWD())}`;
 }
+
+// ---------- 渲染 ----------
 function renderBookList() {
     let container=document.getElementById('bookListContainer');
     container.innerHTML='';
@@ -792,6 +917,9 @@ function renderBookList() {
         div.innerHTML=`<div class="book-currency-tag">${b.currency}</div><div><div class="book-title">${escapeHtml(b.name)}</div><div style="font-size:0.7rem;color:#999;">${escapeHtml(b.purpose||'')}</div></div><div><div class="book-balance-label">目前餘額 (已生效)</div><div class="book-balance-val">${utils.formatMoney(balance,b.currency)}</div></div><div class="book-actions"><button class="btn btn-warning" onclick="editBook('${b.id}')">編輯</button><button class="btn btn-danger" onclick="deleteBook('${b.id}')">刪除</button></div>`;
         container.appendChild(div);
     });
+    if(appState.accountBooks.length===0){
+        container.innerHTML='<div style="grid-column:1/-1;text-align:center;padding:30px;color:#999;">尚無帳冊，請點右上角新增</div>';
+    }
 }
 function renderRecordList(data) {
     let container=document.getElementById('recordsList');
@@ -858,6 +986,8 @@ function renderYearSelects(){
     document.getElementById('filterYear').innerHTML=opts;
     document.getElementById('summaryYear').innerHTML=opts;
 }
+
+// ---------- 表單 ----------
 function resetForm(){
     document.getElementById('recordForm').reset();
     if(!appState.editingRecordId){ document.getElementById('recordDate').value=utils.getToday(); document.getElementById('recordTime').value=utils.getTime(); }
@@ -869,11 +999,13 @@ function resetForm(){
     document.getElementById('recordSubCategory').innerHTML='<option value="">...</option>';
 }
 function exitEditMode(){ appState.editingRecordId=null; document.getElementById('formModeTitle').textContent='新增記錄'; resetForm(); }
+
 function handleRecordSubmit(e){
     e.preventDefault();
     let bookId=document.getElementById('recordBook').value;
     let book=appState.accountBooks.find(b=>b.id===bookId);
     if(!book){ utils.showNotify('請先建立帳冊','error'); return; }
+    if(!firebaseDB){ utils.showNotify('尚未連線雲端，資料無法保存','error'); return; }
     let record={
         id: appState.editingRecordId||utils.uuid(),
         bookId, date:document.getElementById('recordDate').value, time:document.getElementById('recordTime').value,
@@ -885,7 +1017,7 @@ function handleRecordSubmit(e){
     };
     if(appState.editingRecordId){ let idx=appState.records.findIndex(r=>r.id===appState.editingRecordId); if(idx!==-1) appState.records[idx]=record; utils.showNotify('已更新'); }
     else{ appState.records.unshift(record); utils.showNotify('已儲存'); }
-    utils.save();               // ← 自動同步雲端
+    utils.save();               // ← 即時同步雲端
     updateHeaderStats(); resetForm(); document.querySelector('[data-tab="records"]').click(); filterRecords(true);
 }
 function handleBookSubmit(e){
@@ -894,17 +1026,60 @@ function handleBookSubmit(e){
     let name=document.getElementById('bookName').value, purpose=document.getElementById('bookPurpose').value, currency=document.getElementById('bookCurrency').value, initialBalance=parseFloat(document.getElementById('bookInitialBalance').value)||0;
     if(id){ let book=appState.accountBooks.find(b=>b.id===id); book.name=name; book.purpose=purpose; book.initialBalance=initialBalance; utils.showNotify('帳冊已更新'); }
     else{ appState.accountBooks.push({id:utils.uuid(),name,purpose,currency,initialBalance,createdAt:new Date().toISOString()}); utils.showNotify('帳冊已建立'); }
-    utils.save();               // ← 自動同步雲端
+    utils.save();               // ← 即時同步雲端
     renderBookList(); renderSelects(); document.getElementById('bookModal').classList.remove('show');
 }
 function viewBookRecords(bookId){ document.getElementById('filterBook').value=bookId; filterRecords(); document.querySelector('[data-tab="records"]').click(); utils.showNotify('已顯示該帳冊記錄'); }
-function openDetail(id){ let r=appState.records.find(i=>i.id===id); if(!r) return; appState.currentDetailId=id; let book=appState.accountBooks.find(b=>b.id===r.bookId); let color=r.type==='income'?'var(--success-color)':'var(--accent-color)'; document.getElementById('detailContent').innerHTML=`<div class="detail-amount" style="color:${color}">${r.type==='income'?'+':'-'} ${utils.formatMoney(r.amount,r.currency)}</div>${r.excludeFromStats?'<div style="text-align:center;color:#999;">(不列入收支統計)</div>':''}<div class="detail-row"><span class="detail-label">類型</span><span class="detail-val">${r.type==='income'?'收入':'支出'}</span></div><div class="detail-row"><span class="detail-label">日期</span><span class="detail-val">${r.date} ${r.time}</span></div><div class="detail-row"><span class="detail-label">帳冊</span><span class="detail-val">${book?escapeHtml(book.name):'未知'}</span></div><div class="detail-row"><span class="detail-label">科目</span><span class="detail-val">${escapeHtml(r.mainCategory)} - ${escapeHtml(r.subCategory)}</span></div>${r.summary?`<div style="margin-top:10px;"><div class="detail-label">備註</div><div style="background:#f8f9fa;padding:10px;border-radius:8px;">${escapeHtml(r.summary)}</div></div>`:''}`;
+
+function openDetail(id){
+    let r=appState.records.find(i=>i.id===id); if(!r) return;
+    appState.currentDetailId=id;
+    let book=appState.accountBooks.find(b=>b.id===r.bookId);
+    let color=r.type==='income'?'var(--success-color)':'var(--accent-color)';
+    document.getElementById('detailContent').innerHTML=`<div class="detail-amount" style="color:${color}">${r.type==='income'?'+':'-'} ${utils.formatMoney(r.amount,r.currency)}</div>${r.excludeFromStats?'<div style="text-align:center;color:#999;">(不列入收支統計)</div>':''}<div class="detail-row"><span class="detail-label">類型</span><span class="detail-val">${r.type==='income'?'收入':'支出'}</span></div><div class="detail-row"><span class="detail-label">日期</span><span class="detail-val">${r.date} ${r.time}</span></div><div class="detail-row"><span class="detail-label">帳冊</span><span class="detail-val">${book?escapeHtml(book.name):'未知'}</span></div><div class="detail-row"><span class="detail-label">科目</span><span class="detail-val">${escapeHtml(r.mainCategory)} - ${escapeHtml(r.subCategory)}</span></div>${r.summary?`<div style="margin-top:10px;"><div class="detail-label">備註</div><div style="background:#f8f9fa;padding:10px;border-radius:8px;">${escapeHtml(r.summary)}</div></div>`:''}`;
     document.getElementById('detailModal').classList.add('show');
 }
-window.editRecord=(id)=>{ let r=appState.records.find(i=>i.id===id); if(!r) return; appState.editingRecordId=id; document.getElementById('recordTabBtn').classList.remove('hidden'); document.getElementById('recordTabBtn').click(); document.getElementById('formModeTitle').textContent='編輯記錄'; document.getElementById('recordBook').value=r.bookId; document.getElementById('recordDate').value=r.date; document.getElementById('recordTime').value=r.time; document.querySelectorAll('.type-option').forEach(o=>o.classList.remove('selected')); document.querySelector(`.type-option.${r.type}`).classList.add('selected'); document.getElementById('recordType').value=r.type; document.getElementById('recordMainCategory').value=r.mainCategory; updateSubSelect('recordSubCategory',r.mainCategory); document.getElementById('recordSubCategory').value=r.subCategory; document.getElementById('recordBook').dispatchEvent(new Event('change')); document.getElementById('recordRate').value=r.exchangeRate; document.getElementById('recordAmount').value=r.amount; document.getElementById('recordSummary').value=r.summary||''; document.getElementById('recordExclude').checked=r.excludeFromStats||false; };
-window.deleteRecord=(id)=>{ if(confirm('確定刪除？')){ appState.records=appState.records.filter(r=>r.id!==id); utils.save(); filterRecords(); updateHeaderStats(); utils.showNotify('已刪除','error'); } };
-window.editBook=(id)=>{ let b=appState.accountBooks.find(i=>i.id===id); appState.editingBookId=id; document.getElementById('bookId').value=b.id; document.getElementById('bookName').value=b.name; document.getElementById('bookPurpose').value=b.purpose; document.getElementById('bookCurrency').value=b.currency; document.getElementById('bookInitialBalance').value=b.initialBalance||0; document.getElementById('bookCurrency').disabled=true; document.getElementById('bookModalTitle').textContent='編輯帳冊'; document.getElementById('bookModal').classList.add('show'); };
-window.deleteBook=(id)=>{ if(appState.records.some(r=>r.bookId===id)){ alert('帳冊內有記錄，無法刪除'); return; } if(confirm('確定刪除？')){ appState.accountBooks=appState.accountBooks.filter(b=>b.id!==id); utils.save(); renderBookList(); renderSelects(); updateHeaderStats(); } };
+window.editRecord=(id)=>{
+    let r=appState.records.find(i=>i.id===id); if(!r) return;
+    appState.editingRecordId=id;
+    document.getElementById('recordTabBtn').classList.remove('hidden');
+    document.getElementById('recordTabBtn').click();
+    document.getElementById('formModeTitle').textContent='編輯記錄';
+    document.getElementById('recordBook').value=r.bookId;
+    document.getElementById('recordDate').value=r.date;
+    document.getElementById('recordTime').value=r.time;
+    document.querySelectorAll('.type-option').forEach(o=>o.classList.remove('selected'));
+    document.querySelector(`.type-option.${r.type}`).classList.add('selected');
+    document.getElementById('recordType').value=r.type;
+    document.getElementById('recordMainCategory').value=r.mainCategory;
+    updateSubSelect('recordSubCategory',r.mainCategory);
+    document.getElementById('recordSubCategory').value=r.subCategory;
+    document.getElementById('recordBook').dispatchEvent(new Event('change'));
+    document.getElementById('recordRate').value=r.exchangeRate;
+    document.getElementById('recordAmount').value=r.amount;
+    document.getElementById('recordSummary').value=r.summary||'';
+    document.getElementById('recordExclude').checked=r.excludeFromStats||false;
+};
+window.deleteRecord=(id)=>{
+    if(confirm('確定刪除？')){ appState.records=appState.records.filter(r=>r.id!==id); utils.save(); filterRecords(); updateHeaderStats(); utils.showNotify('已刪除','error'); }
+};
+window.editBook=(id)=>{
+    let b=appState.accountBooks.find(i=>i.id===id);
+    appState.editingBookId=id;
+    document.getElementById('bookId').value=b.id;
+    document.getElementById('bookName').value=b.name;
+    document.getElementById('bookPurpose').value=b.purpose;
+    document.getElementById('bookCurrency').value=b.currency;
+    document.getElementById('bookInitialBalance').value=b.initialBalance||0;
+    document.getElementById('bookCurrency').disabled=true;
+    document.getElementById('bookModalTitle').textContent='編輯帳冊';
+    document.getElementById('bookModal').classList.add('show');
+};
+window.deleteBook=(id)=>{
+    if(appState.records.some(r=>r.bookId===id)){ alert('帳冊內有記錄，無法刪除'); return; }
+    if(confirm('確定刪除？')){ appState.accountBooks=appState.accountBooks.filter(b=>b.id!==id); utils.save(); renderBookList(); renderSelects(); updateHeaderStats(); }
+};
+
 function runSummary(){
     let y=document.getElementById('summaryYear').value, m=document.getElementById('summaryMonth').value, b=document.getElementById('summaryBook').value;
     let inc=0, exp=0, expCats={}, incCats={};
@@ -915,21 +1090,36 @@ function runSummary(){
 }
 
 // ============================================================
-// ---------- Firebase：自動下載 + 即時同步 ----------
+// ---------- Firebase：啟動自動下載 + 異動即時上傳 ----------
 // ============================================================
 function setCloudIcon(state){
     const el = document.getElementById('cloudSyncBtn');
     if(!el) return;
     el.className = 'cloud-icon ' + (state==='on' ? 'cloud-status-on' : state==='syncing' ? 'cloud-status-syncing' : 'cloud-status-off');
 }
-
+function updateNoCloudBanner(){
+    const el = document.getElementById('noCloudBanner');
+    if(!el) return;
+    if(!appState.firebaseConfig || !firebaseDB) el.classList.remove('hidden');
+    else el.classList.add('hidden');
+}
+function updateFirebaseStatus(conn,msg){
+    let dot=document.getElementById('firebaseStatusDot'),txt=document.getElementById('firebaseStatusText');
+    if(!dot||!txt) return;
+    if(conn){ dot.className='status-dot status-connected'; txt.textContent=msg; setCloudIcon('on'); }
+    else{ dot.className='status-dot status-disconnected'; txt.textContent=msg; setCloudIcon('off'); }
+    updateNoCloudBanner();
+}
+async function resetFirebase(){
+    try{ if(firebase.apps.length) await firebase.apps[0].delete(); }catch(e){}
+    firebaseApp = null; firebaseDB = null;
+}
 function initFirebase(){
     try{
-        if(!firebase.apps.length){ firebaseApp = firebase.initializeApp(appState.firebaseConfig); }
-        else { firebaseApp = firebase.apps[0]; }
+        if(firebase.apps.length){ firebaseApp = firebase.apps[0]; }
+        else { firebaseApp = firebase.initializeApp(appState.firebaseConfig); }
         firebaseDB = firebase.database();
         updateFirebaseStatus(true,'已連線');
-        utils.showNotify('Firebase 連線成功','success');
         return true;
     }catch(e){
         firebaseDB = null;
@@ -938,20 +1128,15 @@ function initFirebase(){
         return false;
     }
 }
-function updateFirebaseStatus(conn,msg){
-    let dot=document.getElementById('firebaseStatusDot'),txt=document.getElementById('firebaseStatusText');
-    if(conn){ dot.className='status-dot status-connected'; txt.textContent=msg; setCloudIcon('on'); }
-    else{ dot.className='status-dot status-disconnected'; txt.textContent=msg; setCloudIcon('off'); }
-}
 
-// ---- 異動後「立即」排程上傳（極短防抖，避免連續寫入） ----
-function scheduleCloudSync(delay = 250){
+// ---- 異動後「即時」排程上傳（極短防抖，避免連續寫入） ----
+function scheduleCloudSync(delay = 60){
     if(!firebaseDB) return;
     clearTimeout(cloudSyncTimer);
     cloudSyncTimer = setTimeout(()=>{ uploadToFirebase(); }, delay);
 }
 
-// ---- 上傳本地資料到雲端 ----
+// ---- 上傳記憶體資料到雲端（本機唯一資料出口） ----
 async function uploadToFirebase(){
     if(!firebaseDB) return;
     if(cloudUploading){ cloudUploadPending = true; return; }
@@ -967,27 +1152,51 @@ async function uploadToFirebase(){
         };
         await firebaseDB.ref(appState.firebasePath).set(data);
         setCloudIcon('on');
+        cloudSaveFailed = false;
+        updateNoCloudBanner();
     }catch(e){
+        cloudSaveFailed = true;
         setCloudIcon('off');
-        utils.showNotify('雲端上傳失敗: '+e.message,'error');
+        utils.showNotify('雲端同步失敗，稍後自動重試','error');
+        clearTimeout(cloudRetryTimer);
+        cloudRetryTimer = setTimeout(()=>{ if(firebaseDB) uploadToFirebase(); }, 5000);
     }finally{
         cloudUploading = false;
         if(cloudUploadPending){ cloudUploadPending = false; uploadToFirebase(); }
     }
 }
 
-// ---- 套用雲端資料（本地無資料時直接採用） ----
-function applyCloudData(cloud){
-    appState.records = cloud.records || [];
-    if(cloud.categories && Object.keys(cloud.categories).length) appState.categories = cloud.categories;
-    appState.categoriesOrder = Array.isArray(cloud.categoriesOrder) ? cloud.categoriesOrder.slice() : [];
-    initCategoriesOrder();
-    if(cloud.accountBooks && cloud.accountBooks.length) appState.accountBooks = cloud.accountBooks;
+// ---- 預設值補齊 ----
+function ensureDefaults(){
+    if(!appState.categories || Object.keys(appState.categories).length === 0){
+        appState.categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
+    }
+    if(!Array.isArray(appState.categoriesOrder) || appState.categoriesOrder.length === 0){
+        appState.categoriesOrder = Object.keys(appState.categories).sort();
+    } else {
+        initCategoriesOrder();
+    }
+    if(!Array.isArray(appState.accountBooks) || appState.accountBooks.length === 0){
+        appState.accountBooks = [{id:'default_book',name:'預設帳本',purpose:'系統自動建立',currency:'TWD',initialBalance:0,createdAt:new Date().toISOString()}];
+    }
+    if(!Array.isArray(appState.records)) appState.records = [];
 }
 
-// ---- 合併雲端資料（本地與雲端都有資料時，以 updatedAt 較新者為準） ----
+// ---- 雲端資料套用（雲端為唯一資料來源） ----
+function applyCloudData(cloud){
+    appState.records = Array.isArray(cloud.records) ? cloud.records : [];
+    appState.categories = (cloud.categories && Object.keys(cloud.categories).length)
+        ? cloud.categories
+        : JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
+    appState.categoriesOrder = Array.isArray(cloud.categoriesOrder) ? cloud.categoriesOrder.slice() : [];
+    initCategoriesOrder();
+    appState.accountBooks = (Array.isArray(cloud.accountBooks) && cloud.accountBooks.length)
+        ? cloud.accountBooks
+        : [{id:'default_book',name:'預設帳本',purpose:'系統自動建立',currency:'TWD',initialBalance:0,createdAt:new Date().toISOString()}];
+}
+
+// ---- 合併雲端與記憶體資料（僅用於「連線中」的會話，例如中途設定雲端） ----
 function mergeCloudData(cloud){
-    // 1) 記錄
     const localMap = new Map(appState.records.map(r=>[r.id, r]));
     (cloud.records||[]).forEach(cr=>{
         const lr = localMap.get(cr.id);
@@ -998,15 +1207,12 @@ function mergeCloudData(cloud){
     });
     appState.records = Array.from(localMap.values());
 
-    // 2) 科目（聯集）
     const cloudCats = cloud.categories || {};
     Object.keys(cloudCats).forEach(k=>{
         if(!Array.isArray(cloudCats[k])) return;
         if(!appState.categories[k]) appState.categories[k] = cloudCats[k].slice();
         else cloudCats[k].forEach(s=>{ if(!appState.categories[k].includes(s)) appState.categories[k].push(s); });
     });
-
-    // 3) 科目排序
     if(Array.isArray(cloud.categoriesOrder)){
         cloud.categoriesOrder.forEach(c=>{
             if(appState.categories[c] && !appState.categoriesOrder.includes(c)) appState.categoriesOrder.push(c);
@@ -1014,7 +1220,6 @@ function mergeCloudData(cloud){
     }
     initCategoriesOrder();
 
-    // 4) 帳冊（聯集）
     const bookIds = new Set(appState.accountBooks.map(b=>b.id));
     (cloud.accountBooks||[]).forEach(b=>{ if(!bookIds.has(b.id)) appState.accountBooks.push(b); });
 }
@@ -1030,52 +1235,71 @@ function refreshAllUI(){
     if(appState.currentMainCat) renderSubCategoryList();
 }
 
-// ---- 開啟程式時：自動下載雲端資料 ----
+// ---- 啟動時：自動下載雲端資料（本機不讀取任何快取） ----
 async function autoDownloadFromCloud(silent = false){
-    if(!firebaseDB) return;
+    if(!firebaseDB){ hideLoading(); return; }
     setCloudIcon('syncing');
     try{
         const snap = await firebaseDB.ref(appState.firebasePath).once('value');
         const cloud = snap.val();
 
-        // 雲端完全沒有資料 → 把本地資料推上去
         if(!cloud){
+            // 雲端無資料 → 用目前記憶體（預設值或本次會話新增）建立雲端資料
+            ensureDefaults();
+            refreshAllUI();
             await uploadToFirebase();
-            if(!silent) utils.showNotify('已將本地資料上傳雲端','success');
-            return;
-        }
-
-        const localHasData = appState.records.length > 0;
-        if(!localHasData){
-            applyCloudData(cloud);          // 本地空 → 直接採用雲端
+            if(!silent) utils.showNotify('雲端尚無資料，已建立初始資料','success');
+        } else if(appState.records.length > 0 || appState.accountBooks.length > 1){
+            // 本次會話已有資料（中途連線）→ 合併後回寫
+            mergeCloudData(cloud);
+            refreshAllUI();
+            await uploadToFirebase();
+            if(!silent) utils.showNotify('已合併雲端資料','success');
         } else {
-            mergeCloudData(cloud);          // 兩邊都有 → 合併
+            // 一般啟動：雲端資料直接套用
+            applyCloudData(cloud);
+            refreshAllUI();
+            if(!silent) utils.showNotify('已從雲端載入資料','success');
         }
-
-        utils.save(true);                   // 只寫本地，避免回傳迴圈
-        refreshAllUI();
-        await uploadToFirebase();           // 把合併結果回寫雲端
-
-        if(!silent) utils.showNotify('已從雲端同步資料','success');
+        updateFirebaseStatus(true,'已連線');
+        hideLoading();
     }catch(e){
         setCloudIcon('off');
         console.error(e);
-        if(!silent) utils.showNotify('雲端下載失敗: '+e.message,'error');
+        showLoadingError('雲端載入失敗：' + (e.message || '未知錯誤'));
     }
 }
 
 async function clearFirebaseData(){
-    if(!firebaseDB) return;
-    if(confirm('清空雲端資料？')){ await firebaseDB.ref(appState.firebasePath).remove(); utils.showNotify('雲端已清空','success'); }
+    if(!firebaseDB){ utils.showNotify('尚未連線雲端','error'); return; }
+    if(confirm('確定清空雲端資料？（本機記憶體也會一併清空）')){
+        try{
+            await firebaseDB.ref(appState.firebasePath).remove();
+            appState.records = [];
+            appState.accountBooks = [];
+            appState.categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
+            appState.categoriesOrder = Object.keys(DEFAULT_CATEGORIES).sort();
+            ensureDefaults();
+            refreshAllUI();
+            utils.showNotify('雲端資料已清空','success');
+        }catch(e){ utils.showNotify('清空失敗: '+e.message,'error'); }
+    }
 }
 function handleDisconnectFirebase(){
-    if(confirm('中斷連線？')){
+    if(confirm('中斷連線？中斷後本機不保留任何記帳資料。')){
         clearTimeout(cloudSyncTimer);
-        appState.firebaseConfig=null; utils.save(true);
-        try{ if(firebaseApp) firebaseApp.delete(); }catch(e){}
-        firebaseApp=null; firebaseDB=null;
+        clearTimeout(cloudRetryTimer);
+        appState.firebaseConfig = null;
+        saveFirebaseConfig();
+        resetFirebase();
         updateFirebaseStatus(false,'未連線');
-        utils.showNotify('已中斷','success');
+        appState.records = [];
+        appState.accountBooks = [];
+        appState.categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
+        appState.categoriesOrder = Object.keys(DEFAULT_CATEGORIES).sort();
+        ensureDefaults();
+        refreshAllUI();
+        utils.showNotify('已中斷連線','success');
         document.getElementById('cloudModal').classList.remove('show');
     }
 }
@@ -1088,22 +1312,25 @@ async function handleSaveFirebaseSettings(){
         if(!config.apiKey||!config.databaseURL||!config.projectId) throw new Error('配置不完整');
         appState.firebaseConfig=config;
         appState.firebasePath=path;
-        utils.save(true);
+        saveFirebaseConfig();
+        await resetFirebase();
         const ok = initFirebase();
         if(ok){
             document.getElementById('syncStatus').innerHTML='🔄 同步中... <span class="spinner"></span>';
             await autoDownloadFromCloud(true);
             document.getElementById('syncStatus').innerHTML='✅ 已連線並完成同步';
             utils.showNotify('已連線，之後將自動同步','success');
+            document.getElementById('cloudModal').classList.remove('show');
         }
-        document.getElementById('cloudModal').classList.remove('show');
     }catch(e){
-        document.getElementById('syncStatus').innerHTML='❌ 配置錯誤';
+        document.getElementById('syncStatus').innerHTML='❌ 配置錯誤：'+e.message;
         utils.showNotify('設定失敗','error');
     }
 }
 
-// ---------- 科目管理增強函數 (左右佈局、圖示操作、自訂排序) ----------
+// ============================================================
+// ---------- 科目管理 ----------
+// ============================================================
 function initCategoriesOrder() {
     if (!appState.categoriesOrder || appState.categoriesOrder.length === 0) {
         appState.categoriesOrder = Object.keys(appState.categories).sort();
@@ -1168,7 +1395,7 @@ function renameMainCategory(oldName) {
     let newName = prompt('輸入新的主科目名稱', oldName);
     if (!newName || newName === oldName) return;
     if (appState.categories[newName]) { utils.showNotify('科目已存在', 'error'); return; }
-    appState.records.forEach(r => { if (r.mainCategory === oldName) r.mainCategory = newName; });
+    appState.records.forEach(r => { if (r.mainCategory === oldName) { r.mainCategory = newName; r.updatedAt = new Date().toISOString(); } });
     appState.categories[newName] = appState.categories[oldName];
     delete appState.categories[oldName];
     const idx = appState.categoriesOrder.indexOf(oldName);
@@ -1241,7 +1468,7 @@ function renameSubCategory(oldSub) {
     let idx = appState.categories[main].indexOf(oldSub);
     if (idx !== -1) {
         appState.categories[main][idx] = newSub;
-        appState.records.forEach(r => { if (r.mainCategory === main && r.subCategory === oldSub) r.subCategory = newSub; });
+        appState.records.forEach(r => { if (r.mainCategory === main && r.subCategory === oldSub) { r.subCategory = newSub; r.updatedAt = new Date().toISOString(); } });
         utils.save();
         renderSubCategoryList();
         renderSelects();
@@ -1297,13 +1524,60 @@ function escapeHtml(str) {
     });
 }
 
-// ---------- 事件綁定與初始化 ----------
+// ============================================================
+// ---------- 事件綁定 ----------
+// ============================================================
 function initEvents() {
-    document.querySelectorAll('.tab-btn').forEach(btn=>btn.addEventListener('click',()=>{ let target=btn.dataset.tab; if(target==='books'){ document.getElementById('filterYear').value=''; document.getElementById('filterMonth').value=''; document.getElementById('filterBook').value=''; document.getElementById('filterType').value=''; document.getElementById('filterMainCategory').value=''; document.getElementById('filterSubCategory').value=''; document.getElementById('filterKeyword').value=''; } if(target!=='record') document.getElementById('recordTabBtn').classList.add('hidden'); document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active')); document.querySelectorAll('.tab-content').forEach(c=>c.classList.remove('active')); btn.classList.add('active'); document.getElementById(target+'-tab').classList.add('active'); if(target==='records') filterRecords(true); if(target==='books') renderBookList(); if(target==='categories') { renderMainCategoryList(); if(appState.currentMainCat) { renderSubCategoryList(); document.getElementById('selectedMainTitle').innerHTML=` - ${escapeHtml(appState.currentMainCat)}`; document.getElementById('newSubCatInput').disabled=false; document.getElementById('addSubCatBtn').disabled=false; } else { document.getElementById('selectedMainTitle').innerHTML=''; document.getElementById('subCatList').innerHTML='<div class="empty-hint">請從左側選擇主科目</div>'; document.getElementById('newSubCatInput').disabled=true; document.getElementById('addSubCatBtn').disabled=true; } } }));
-    document.getElementById('listAddNewBtn').addEventListener('click',()=>{ document.getElementById('recordTabBtn').classList.remove('hidden'); document.getElementById('recordTabBtn').click(); exitEditMode(); document.getElementById('recordDate').value=utils.getToday(); document.getElementById('recordTime').value=utils.getTime(); });
+    document.querySelectorAll('.tab-btn').forEach(btn=>btn.addEventListener('click',()=>{
+        let target=btn.dataset.tab;
+        if(target==='books'){
+            document.getElementById('filterYear').value=''; document.getElementById('filterMonth').value=''; document.getElementById('filterBook').value='';
+            document.getElementById('filterType').value=''; document.getElementById('filterMainCategory').value=''; document.getElementById('filterSubCategory').value=''; document.getElementById('filterKeyword').value='';
+        }
+        if(target!=='record') document.getElementById('recordTabBtn').classList.add('hidden');
+        document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+        document.querySelectorAll('.tab-content').forEach(c=>c.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById(target+'-tab').classList.add('active');
+        if(target==='records') filterRecords(true);
+        if(target==='books') renderBookList();
+        if(target==='categories') {
+            renderMainCategoryList();
+            if(appState.currentMainCat) {
+                renderSubCategoryList();
+                document.getElementById('selectedMainTitle').innerHTML=` - ${escapeHtml(appState.currentMainCat)}`;
+                document.getElementById('newSubCatInput').disabled=false;
+                document.getElementById('addSubCatBtn').disabled=false;
+            } else {
+                document.getElementById('selectedMainTitle').innerHTML='';
+                document.getElementById('subCatList').innerHTML='<div class="empty-hint">請從左側選擇主科目</div>';
+                document.getElementById('newSubCatInput').disabled=true;
+                document.getElementById('addSubCatBtn').disabled=true;
+            }
+        }
+    }));
+
+    document.getElementById('listAddNewBtn').addEventListener('click',()=>{
+        document.getElementById('recordTabBtn').classList.remove('hidden');
+        document.getElementById('recordTabBtn').click();
+        exitEditMode();
+        document.getElementById('recordDate').value=utils.getToday();
+        document.getElementById('recordTime').value=utils.getTime();
+    });
     document.getElementById('filterHeader').addEventListener('click',()=>document.getElementById('filterSection').classList.toggle('collapsed'));
-    document.querySelectorAll('.type-option').forEach(opt=>opt.addEventListener('click',function(){ document.querySelectorAll('.type-option').forEach(o=>o.classList.remove('selected')); this.classList.add('selected'); document.getElementById('recordType').value=this.dataset.type; }));
-    document.getElementById('recordBook').addEventListener('change',function(){ let book=appState.accountBooks.find(b=>b.id===this.value); if(book){ document.getElementById('recordCurrency').value=book.currency; document.getElementById('recordRate').value=BASE_RATES[book.currency]||1; document.getElementById('recordRate').readOnly=(book.currency==='TWD'); } });
+    document.querySelectorAll('.type-option').forEach(opt=>opt.addEventListener('click',function(){
+        document.querySelectorAll('.type-option').forEach(o=>o.classList.remove('selected'));
+        this.classList.add('selected');
+        document.getElementById('recordType').value=this.dataset.type;
+    }));
+    document.getElementById('recordBook').addEventListener('change',function(){
+        let book=appState.accountBooks.find(b=>b.id===this.value);
+        if(book){
+            document.getElementById('recordCurrency').value=book.currency;
+            document.getElementById('recordRate').value=BASE_RATES[book.currency]||1;
+            document.getElementById('recordRate').readOnly=(book.currency==='TWD');
+        }
+    });
     document.getElementById('recordMainCategory').addEventListener('change',e=>updateSubSelect('recordSubCategory',e.target.value));
     document.getElementById('filterMainCategory').addEventListener('change',e=>updateSubSelect('filterSubCategory',e.target.value));
     document.getElementById('recordForm').addEventListener('submit',handleRecordSubmit);
@@ -1311,48 +1585,105 @@ function initEvents() {
     document.getElementById('cancelEditBtn').addEventListener('click',()=>{ exitEditMode(); document.querySelector('[data-tab="records"]').click(); });
     document.getElementById('applyFilterBtn').addEventListener('click',()=>{ filterRecords(); document.getElementById('filterSection').classList.add('collapsed'); });
     document.getElementById('clearFilterBtn').addEventListener('click',()=>{ document.querySelectorAll('#records-tab select').forEach(s=>s.value=''); document.getElementById('filterKeyword').value=''; filterRecords(); });
-    document.getElementById('showAddBookModalBtn').addEventListener('click',()=>{ appState.editingBookId=null; document.getElementById('bookForm').reset(); document.getElementById('bookId').value=''; document.getElementById('bookModalTitle').textContent='新增帳冊'; document.getElementById('bookCurrency').disabled=false; document.getElementById('bookModal').classList.add('show'); });
+    document.getElementById('showAddBookModalBtn').addEventListener('click',()=>{
+        appState.editingBookId=null; document.getElementById('bookForm').reset();
+        document.getElementById('bookId').value=''; document.getElementById('bookModalTitle').textContent='新增帳冊';
+        document.getElementById('bookCurrency').disabled=false;
+        document.getElementById('bookModal').classList.add('show');
+    });
     document.getElementById('bookForm').addEventListener('submit',handleBookSubmit);
     document.getElementById('addMainCatBtn').addEventListener('click',addMainCategory);
     document.getElementById('addSubCatBtn').addEventListener('click',addSubCategory);
     document.getElementById('runSummaryBtn').addEventListener('click',runSummary);
-    document.getElementById('cloudSyncBtn').addEventListener('click',()=>{ document.getElementById('firebaseConfigJson').value=appState.firebaseConfig?JSON.stringify(appState.firebaseConfig,null,2):''; document.getElementById('firebasePath').value=appState.firebasePath; document.getElementById('cloudModal').classList.add('show'); });
+
+    // 雲端設定
+    const openCloudModal = ()=>{
+        document.getElementById('firebaseConfigJson').value=appState.firebaseConfig?JSON.stringify(appState.firebaseConfig,null,2):'';
+        document.getElementById('firebasePath').value=appState.firebasePath;
+        document.getElementById('cloudModal').classList.add('show');
+    };
+    document.getElementById('cloudSyncBtn').addEventListener('click',openCloudModal);
+    document.getElementById('openCloudFromBannerBtn').addEventListener('click',openCloudModal);
     document.getElementById('saveFirebaseSettingsBtn').addEventListener('click',handleSaveFirebaseSettings);
     document.getElementById('syncNowBtn').addEventListener('click',()=>autoDownloadFromCloud(false));
     document.getElementById('clearCloudDataBtn').addEventListener('click',clearFirebaseData);
     document.getElementById('disconnectFirebaseBtn').addEventListener('click',handleDisconnectFirebase);
+    document.getElementById('loadingRetryBtn').addEventListener('click',()=>{
+        showLoading('正在從雲端載入資料…');
+        if(!firebaseDB){ if(!initFirebase()){ showLoadingError('Firebase 初始化失敗，請檢查設定'); return; } }
+        autoDownloadFromCloud(true);
+    });
+
     document.getElementById('editDetailBtn').addEventListener('click',()=>{ document.getElementById('detailModal').classList.remove('show'); editRecord(appState.currentDetailId); });
     document.getElementById('deleteDetailBtn').addEventListener('click',()=>{ document.getElementById('detailModal').classList.remove('show'); deleteRecord(appState.currentDetailId); });
-    document.getElementById('exportDataBtn').addEventListener('click',()=>{ let blob=new Blob([JSON.stringify({records:appState.records, categories:appState.categories, accountBooks:appState.accountBooks, categoriesOrder:appState.categoriesOrder})],{type:'application/json'}); let a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`backup_${utils.getToday()}.json`; a.click(); });
-    document.getElementById('importFile').addEventListener('change',e=>{ let file=e.target.files[0]; if(!file) return; let r=new FileReader(); r.onload=evt=>{ try{ let d=JSON.parse(evt.target.result); if(confirm('匯入並覆蓋？')){ appState.records=d.records||[]; appState.categories=d.categories||DEFAULT_CATEGORIES; appState.categoriesOrder=d.categoriesOrder||[]; appState.accountBooks=d.accountBooks||[]; initCategoriesOrder(); utils.save(); location.reload(); } }catch(err){ alert('格式錯誤'); } }; r.readAsText(file); });
-    document.getElementById('clearAllDataBtn').addEventListener('click',()=>{ if(confirm('清除所有資料？')){ clearTimeout(cloudSyncTimer); localStorage.clear(); location.reload(); } });
 
-    // 網路恢復時自動補同步
-    window.addEventListener('online', ()=>{ if(firebaseDB) scheduleCloudSync(500); });
+    // 匯出／匯入／清空
+    document.getElementById('exportDataBtn').addEventListener('click',()=>{
+        let blob=new Blob([JSON.stringify({records:appState.records, categories:appState.categories, accountBooks:appState.accountBooks, categoriesOrder:appState.categoriesOrder},null,2)],{type:'application/json'});
+        let a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`backup_${utils.getToday()}.json`; a.click();
+    });
+    document.getElementById('importFile').addEventListener('change',e=>{
+        let file=e.target.files[0]; if(!file) return;
+        let r=new FileReader();
+        r.onload=evt=>{
+            try{
+                let d=JSON.parse(evt.target.result);
+                if(confirm('匯入並覆蓋目前資料（含雲端）？')){
+                    appState.records=d.records||[];
+                    appState.categories=d.categories||JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
+                    appState.categoriesOrder=d.categoriesOrder||[];
+                    appState.accountBooks=d.accountBooks||[];
+                    ensureDefaults();
+                    refreshAllUI();
+                    uploadToFirebase();
+                    utils.showNotify('已匯入並同步至雲端');
+                }
+            }catch(err){ alert('格式錯誤'); }
+        };
+        r.readAsText(file);
+        e.target.value='';
+    });
+    document.getElementById('clearAllDataBtn').addEventListener('click',()=>{
+        if(confirm('確定清除所有記帳資料（雲端與本機記憶體）？')){ clearFirebaseData(); }
+    });
+
+    // 網路狀態
+    window.addEventListener('online', ()=>{ if(firebaseDB){ utils.showNotify('網路恢復，同步中…'); uploadToFirebase(); } });
+    window.addEventListener('offline', ()=>{ setCloudIcon('off'); utils.showNotify('網路已斷線','error'); });
 }
 
+// ============================================================
+// ---------- 初始化 ----------
+// ============================================================
 function initApp(){
-    let storedRecords=localStorage.getItem('acc_records'), storedCats=localStorage.getItem('acc_categories'), storedOrder=localStorage.getItem('acc_categories_order'), storedBooks=localStorage.getItem('acc_books'), storedFirebaseConfig=localStorage.getItem('acc_firebase_config'), storedFirebasePath=localStorage.getItem('acc_firebase_path');
-    appState.categories=storedCats?JSON.parse(storedCats):JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
-    appState.categoriesOrder=storedOrder?JSON.parse(storedOrder):[];
-    initCategoriesOrder();
-    appState.accountBooks=storedBooks?JSON.parse(storedBooks):[];
-    appState.records=storedRecords?JSON.parse(storedRecords):[];
-    if(storedFirebaseConfig) try{ appState.firebaseConfig=JSON.parse(storedFirebaseConfig); }catch(e){}
-    if(storedFirebasePath) appState.firebasePath=storedFirebasePath;
-    if(appState.accountBooks.length===0) appState.accountBooks.push({id:'default_book',name:'預設帳本',purpose:'系統自動建立',currency:'TWD',initialBalance:0,createdAt:new Date().toISOString()});
-    document.getElementById('currentDateText').textContent=new Date().toLocaleDateString('zh-TW',{month:'long',day:'numeric',weekday:'short'});
-    initEvents(); renderSelects(); renderBookList(); renderYearSelects();
-    document.getElementById('recordDate').value=utils.getToday();
-    document.getElementById('recordTime').value=utils.getTime();
-    filterRecords(true); updateHeaderStats();
+    // 記憶體初始化（本機不保存任何記帳資料）
+    appState.categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
+    appState.categoriesOrder = Object.keys(appState.categories).sort();
+    appState.accountBooks = [];
+    appState.records = [];
 
-    // ★ 開啟程式即自動連線並下載雲端資料（無需手動）
+    // 只讀取 Firebase 連線設定（非記帳資料）
+    loadFirebaseConfig();
+
+    document.getElementById('currentDateText').textContent = new Date().toLocaleDateString('zh-TW',{month:'long',day:'numeric',weekday:'short'});
+    initEvents();
+
+    ensureDefaults();
+    renderSelects(); renderBookList(); renderYearSelects();
+    document.getElementById('recordDate').value = utils.getToday();
+    document.getElementById('recordTime').value = utils.getTime();
+    filterRecords(true);
+    updateHeaderStats();
+    updateNoCloudBanner();
+
+    // ★ 啟動即自動連線並下載雲端資料（唯一資料來源）
     if(appState.firebaseConfig){
-        const ok = initFirebase();
-        if(ok){
-            setCloudIcon('syncing');
+        if(initFirebase()){
+            showLoading('正在從雲端載入資料…');
             autoDownloadFromCloud(true);
+        } else {
+            utils.showNotify('Firebase 設定錯誤，請重新設定','error');
+            updateNoCloudBanner();
         }
     }
 }
