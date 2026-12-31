@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="theme-color" content="#4a6fa5">
-    <title>多帳冊智能記帳程式 (雲端即時同步版) v20261014</title>
+    <title>多帳冊智能記帳程式 (雲端即時同步版) v20261231</title>
     <style>
         :root {
             --primary-color: #4a6fa5;
@@ -653,9 +653,24 @@
         @media (max-width: 600px) {
             .categories-layout { flex-direction: column; }
         }
-    </style>
+    
+        /* Album 2026-12-31: 登入閘門與儲存狀態 */
+        .auth-gate{position:fixed;inset:0;background:linear-gradient(135deg,#4a6fa5,#2c3e66);z-index:3000;display:flex;align-items:center;justify-content:center;padding:20px}
+        .auth-gate.hidden{display:none}
+        .auth-card{background:#fff;border-radius:16px;padding:32px 28px;max-width:380px;width:100%;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.3)}
+        .auth-card h2{margin:0 0 8px;color:#2c3e66}
+        .auth-card p{color:#666;font-size:.9rem;line-height:1.6}
+        .auth-card .btn{width:100%;min-height:48px;margin-top:12px;font-size:1rem}
+        #authGateMsg{color:#c0392b;min-height:1.4em;font-size:.88rem}
+        .user-bar{display:flex;align-items:center;gap:8px;font-size:.78rem;color:#fff;opacity:.95}
+        .user-bar button{background:rgba(255,255,255,.2);color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:8px;padding:6px 12px;cursor:pointer;min-height:36px}
+        #saveStatusText{font-size:.75rem;color:#fff;opacity:.9;margin-top:4px;min-height:1em}
+        .btn,.tab-btn{min-height:42px}
+        @media(max-width:640px){.btn,.tab-btn{min-height:46px}input,select,textarea{font-size:16px}}
+</style>
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
 </head>
 <body>
 
@@ -666,18 +681,29 @@
     <button class="btn hidden" id="loadingRetryBtn" style="width:auto; padding:8px 22px;">重試</button>
 </div>
 
+
+<div id="authGate" class="auth-gate hidden">
+    <div class="auth-card">
+        <h2>📒 智能記帳</h2>
+        <p id="authGateDesc">請使用管理者 Google 帳號登入後再使用</p>
+        <div id="authGateMsg"></div>
+        <button class="btn btn-success" id="googleLoginBtn">使用 Google 登入</button>
+        <button class="btn" id="authGateSettingsBtn" style="background:#eef2f7;color:#2c3e66">☁️ Firebase 設定</button>
+        <p style="font-size:.75rem;color:#999">僅允許管理者 email 登入</p>
+    </div>
+</div>
 <div class="container">
     <header>
         <div class="header-content">
             <div class="header-top">
                 <div style="flex: 1;">
-                    <h1>📒 智能記帳 <span style="font-size: 0.8rem; font-weight: normal; opacity: 0.8;">雲端版</span> <span class="app-version">v20261014</span></h1>
+                    <h1>📒 智能記帳 <span style="font-size: 0.8rem; font-weight: normal; opacity: 0.8;">雲端版</span> <span class="app-version">v20261231</span></h1>
                     <div class="date-display" id="currentDate">
                         <div class="date-left"><span id="currentDateText"></span></div>
                         <div class="book-total-balance" id="bookTotalBalance">帳冊結餘: 0</div>
                     </div>
                 </div>
-                <div id="cloudSyncBtn" class="cloud-icon cloud-status-off" title="雲端同步">☁️</div>
+                <div><div id="cloudSyncBtn" class="cloud-icon cloud-status-off" title="雲端同步">☁️</div><div class="user-bar hidden" id="userBar"><span id="userEmail"></span><button id="logoutBtn" type="button">登出</button></div><div id="saveStatusText"></div></div>
             </div>
             <div class="header-stats" id="headerStats">
                 <div class="stat-item"><div class="stat-value income-stat" id="headerIncome">0</div></div>
@@ -784,7 +810,7 @@
 
 <!-- 各種 Modal -->
 <div id="bookModal" class="modal"><div class="modal-content"><div style="display:flex; justify-content:space-between;"><h3 id="bookModalTitle">新增帳冊</h3><span class="close-modal" style="font-size:1.5rem; cursor:pointer;" onclick="document.getElementById('bookModal').classList.remove('show')">&times;</span></div><form id="bookForm"><input type="hidden" id="bookId"><div class="form-group"><label>名稱</label><input type="text" id="bookName" required></div><div class="form-group"><label>用途</label><input type="text" id="bookPurpose"></div><div class="form-row"><div class="form-group"><label>幣別</label><select id="bookCurrency" required><option value="TWD">台幣 (TWD)</option><option value="USD">美金 (USD)</option><option value="JPY">日圓 (JPY)</option><option value="CNY">人民幣 (CNY)</option><option value="EUR">歐元 (EUR)</option></select></div><div class="form-group"><label>期初金額</label><input type="number" id="bookInitialBalance" step="0.01" value="0"></div></div><button type="submit" class="btn btn-success">儲存</button></form></div></div>
-<div id="cloudModal" class="modal"><div class="modal-content"><div style="display:flex; justify-content:space-between;"><h3>☁️ Firebase 雲端同步設定</h3><span class="close-modal" style="font-size:1.5rem; cursor:pointer;" onclick="document.getElementById('cloudModal').classList.remove('show')">&times;</span></div><div class="firebase-status"><div id="firebaseStatusDot" class="status-dot status-disconnected"></div><span id="firebaseStatusText">未連線</span></div><div class="firebase-info"><p><strong>如何設定：</strong></p><p>1. 前往 Firebase 控制台</p><p>2. 建立專案並取得設定</p><p>3. 貼到下方文字框</p><p style="color:#4a6fa5;">✅ 連線後：開啟程式自動下載雲端資料；本機任何異動即時上傳雲端。</p><p style="color:#ff6b6b;">⚠️ 本機不保存記帳資料，請務必設定雲端。</p></div><div class="form-group"><label>Firebase 配置 JSON</label><textarea id="firebaseConfigJson" class="config-textarea" placeholder='{"apiKey":"...","authDomain":"...","databaseURL":"...","projectId":"..."}'></textarea></div><div class="form-group"><label>資料庫路徑</label><input type="text" id="firebasePath" value="/moneyTracker"></div><div id="syncStatus" style="margin-bottom:10px;"></div><div class="btn-group" style="flex-direction:column;"><button class="btn btn-success" id="saveFirebaseSettingsBtn">儲存並連線</button><button class="btn btn-info" id="syncNowBtn">🔄 重新從雲端下載</button><button class="btn btn-warning" id="clearCloudDataBtn">清空雲端資料</button><button class="btn btn-danger" id="disconnectFirebaseBtn">中斷連線</button></div></div></div>
+<div id="cloudModal" class="modal"><div class="modal-content"><div style="display:flex; justify-content:space-between;"><h3>☁️ Firebase 雲端同步設定</h3><span class="close-modal" style="font-size:1.5rem; cursor:pointer;" onclick="document.getElementById('cloudModal').classList.remove('show')">&times;</span></div><div class="firebase-status"><div id="firebaseStatusDot" class="status-dot status-disconnected"></div><span id="firebaseStatusText">未連線</span></div><div class="firebase-info"><p><strong>如何設定：</strong></p><p>1. 前往 Firebase 控制台</p><p>2. 建立專案並取得設定</p><p>3. 貼到下方文字框</p><p style="color:#4a6fa5;">✅ 連線後：開啟程式自動下載雲端資料；本機任何異動即時上傳雲端。</p><p style="color:#ff6b6b;">⚠️ 本機不保存記帳資料，請務必設定雲端。</p><p style="color:#888;font-size:.8rem;">優化貢獻：Album（Muse 個人助理）· 2026-12-31（Google 登入安全機制、離線補傳、格式正規化）</p></div><div class="form-group"><label>Firebase 配置 JSON</label><textarea id="firebaseConfigJson" class="config-textarea" placeholder='{"apiKey":"...","authDomain":"...","databaseURL":"...","projectId":"..."}'></textarea></div><div class="form-group"><label>資料庫路徑</label><input type="text" id="firebasePath" value="/moneyTracker"></div><div id="syncStatus" style="margin-bottom:10px;"></div><div class="btn-group" style="flex-direction:column;"><button class="btn btn-success" id="saveFirebaseSettingsBtn">儲存並連線</button><button class="btn btn-info" id="syncNowBtn">🔄 重新從雲端下載</button><button class="btn btn-warning" id="clearCloudDataBtn">清空雲端資料</button><button class="btn btn-danger" id="disconnectFirebaseBtn">中斷連線</button></div></div></div>
 <div id="detailModal" class="modal"><div class="modal-content"><div style="display:flex; justify-content:space-between;"><h3 id="detailTitle">記錄詳情</h3><span class="close-modal" style="font-size:1.5rem; cursor:pointer;" onclick="document.getElementById('detailModal').classList.remove('show')">&times;</span></div><div id="detailContent"></div><div class="btn-group"><button class="btn btn-warning" id="editDetailBtn">編輯</button><button class="btn btn-danger" id="deleteDetailBtn">刪除</button></div></div></div>
 <div id="notification" class="notification"></div>
 
@@ -815,7 +841,68 @@ const appState = {
     firebasePath: '/moneyTracker',
     currentDetailId: null
 };
-let firebaseApp = null, firebaseDB = null;
+let firebaseApp = null, firebaseDB = null, firebaseAuth = null, currentUser = null, authListenerBound = false, dataLoadedOnce = false;
+const ALLOWED_EMAILS = ['album.hsu@gmail.com','jumper.hsu@gmail.com'];
+let cloudLastSync = null; // 雲端資料版本時間（lastSync）
+function isAllowedUser(u){ return !!(u && u.email && ALLOWED_EMAILS.includes(String(u.email).toLowerCase())); }
+function setSaveStatus(t){ const el=document.getElementById('saveStatusText'); if(el) el.textContent=t||''; }
+function toArray(v){ if(Array.isArray(v)) return v; if(v && typeof v==='object') return Object.keys(v).sort((a,b)=>Number(a)-Number(b)).map(k=>v[k]); return []; }
+function normalizeCategories(cats){ const out={}; if(cats && typeof cats==='object') Object.keys(cats).forEach(k=>{ out[k]=toArray(cats[k]); }); return out; }
+function normalizeCloudData(cloud){ if(!cloud || typeof cloud!=='object') return cloud; return { records: toArray(cloud.records), categories: normalizeCategories(cloud.categories), categoriesOrder: toArray(cloud.categoriesOrder), accountBooks: toArray(cloud.accountBooks), lastSync: cloud.lastSync || null }; }
+function currentDataPayload(){ return JSON.parse(JSON.stringify({ records: appState.records, categories: appState.categories, categoriesOrder: appState.categoriesOrder, accountBooks: appState.accountBooks, lastSync: new Date().toISOString() })); }
+function savePendingUpload(){ try{ localStorage.setItem('acc_pending_upload', JSON.stringify({ data: currentDataPayload(), baseLastSync: cloudLastSync, savedAt: Date.now() })); }catch(e){} setSaveStatus('● 未上傳（離線保存中）'); }
+function clearPendingUpload(){ try{ localStorage.removeItem('acc_pending_upload'); }catch(e){} }
+function loadPendingUpload(){ try{ const r=localStorage.getItem('acc_pending_upload'); return r?JSON.parse(r):null; }catch(e){ return null; } }
+function showAuthGate(msg){ const g=document.getElementById('authGate'); if(g) g.classList.remove('hidden'); if(msg!==undefined) document.getElementById('authGateMsg').textContent=msg||''; }
+function hideAuthGate(){ const g=document.getElementById('authGate'); if(g) g.classList.add('hidden'); }
+function updateUserBar(){ const bar=document.getElementById('userBar'); if(!bar) return; if(currentUser){ bar.classList.remove('hidden'); document.getElementById('userEmail').textContent=currentUser.email; } else bar.classList.add('hidden'); }
+async function handleAuthUser(user){
+    if(user && !isAllowedUser(user)){
+        currentUser=null; updateUserBar();
+        showAuthGate('此帳號無權限：' + (user.email||'') + '，已自動登出');
+        try{ await firebaseAuth.signOut(); }catch(e){}
+        return;
+    }
+    currentUser=user||null; updateUserBar();
+    if(currentUser){
+        hideAuthGate();
+        if(!dataLoadedOnce){ dataLoadedOnce=true; showLoading('正在從雲端載入資料…'); await autoDownloadFromCloud(true); await flushPendingUpload(); }
+        else flushPendingUpload();
+    } else {
+        dataLoadedOnce=false;
+        appState.records=[]; appState.accountBooks=[]; ensureDefaults(); refreshAllUI();
+        if(appState.firebaseConfig) showAuthGate();
+    }
+}
+async function flushPendingUpload(){
+    const pending=loadPendingUpload();
+    if(!pending || !firebaseDB || !isAllowedUser(currentUser)) return;
+    try{
+        const snap=await firebaseDB.ref(appState.firebasePath).once('value');
+        const cloud=snap.val();
+        if(cloud && cloud.lastSync && pending.baseLastSync && cloud.lastSync>pending.baseLastSync){
+            setSaveStatus('⚠️ 雲端有較新的資料，離線修改尚未上傳');
+            utils.showNotify('雲端有較新的資料，離線修改未上傳，也未覆蓋雲端','error');
+            return;
+        }
+        await firebaseDB.ref(appState.firebasePath).set(JSON.parse(JSON.stringify(pending.data)));
+        cloudLastSync=pending.data.lastSync; clearPendingUpload(); cloudSaveFailed=false; setCloudIcon('on');
+        setSaveStatus('✅ 已儲存 ' + new Date().toLocaleTimeString('zh-TW',{hour12:false}));
+    }catch(e){
+        if(e && (e.code==='PERMISSION_DENIED' || /permission/i.test(e.message||''))) utils.showNotify('無權限上傳，請確認登入帳號','error');
+        setSaveStatus('● 未上傳（離線保存中）');
+    }
+}
+async function googleLogin(){
+    if(!firebaseAuth){ showAuthGate('尚未設定 Firebase，請先完成設定'); return; }
+    const provider=new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({prompt:'select_account'});
+    try{ await firebaseAuth.signInWithPopup(provider); }
+    catch(e){
+        if(e && (e.code==='auth/popup-blocked' || e.code==='auth/cancelled-popup-request')){ try{ await firebaseAuth.signInWithRedirect(provider); }catch(e2){ showAuthGate('登入失敗：'+e2.message); } }
+        else if(e && e.code!=='auth/popup-closed-by-user') showAuthGate('登入失敗：'+(e.message||e.code));
+    }
+}
 
 // ---------- 雲端即時同步狀態 ----------
 let cloudSyncTimer = null;      // 異動後極短延遲上傳計時器
@@ -838,7 +925,7 @@ const utils = {
      * skipCloud = true 用於雲端資料套用後的內部流程，避免回傳迴圈。
      */
     save: (skipCloud = false) => {
-        if (!skipCloud && firebaseDB) scheduleCloudSync(60);
+        if (!skipCloud){ setSaveStatus('● 未儲存'); if(firebaseDB && isAllowedUser(currentUser)) scheduleCloudSync(60); else savePendingUpload(); }
     },
     getTodayString: () => utils.getToday()
 };
@@ -1112,13 +1199,15 @@ function updateFirebaseStatus(conn,msg){
 }
 async function resetFirebase(){
     try{ if(firebase.apps.length) await firebase.apps[0].delete(); }catch(e){}
-    firebaseApp = null; firebaseDB = null;
+    firebaseApp = null; firebaseDB = null; firebaseAuth = null; currentUser = null; authListenerBound = false; dataLoadedOnce = false;
 }
 function initFirebase(){
     try{
         if(firebase.apps.length){ firebaseApp = firebase.apps[0]; }
         else { firebaseApp = firebase.initializeApp(appState.firebaseConfig); }
         firebaseDB = firebase.database();
+        firebaseAuth = firebase.auth();
+        if(!authListenerBound){ authListenerBound=true; firebaseAuth.onAuthStateChanged(u=>handleAuthUser(u)); firebaseAuth.getRedirectResult().catch(e=>showAuthGate('登入失敗：'+e.message)); }
         updateFirebaseStatus(true,'已連線');
         return true;
     }catch(e){
@@ -1138,26 +1227,24 @@ function scheduleCloudSync(delay = 60){
 
 // ---- 上傳記憶體資料到雲端（本機唯一資料出口） ----
 async function uploadToFirebase(){
-    if(!firebaseDB) return;
+    if(!firebaseDB || !isAllowedUser(currentUser)){ savePendingUpload(); return false; }
     if(cloudUploading){ cloudUploadPending = true; return; }
     cloudUploading = true;
     setCloudIcon('syncing');
     try{
-        const data = {
-            records: appState.records,
-            categories: appState.categories,
-            categoriesOrder: appState.categoriesOrder,
-            accountBooks: appState.accountBooks,
-            lastSync: new Date().toISOString()
-        };
+        const data = currentDataPayload();
         await firebaseDB.ref(appState.firebasePath).set(data);
+        cloudLastSync = data.lastSync; clearPendingUpload();
+        setSaveStatus('✅ 已儲存 ' + new Date().toLocaleTimeString('zh-TW',{hour12:false}));
         setCloudIcon('on');
         cloudSaveFailed = false;
         updateNoCloudBanner();
     }catch(e){
         cloudSaveFailed = true;
         setCloudIcon('off');
-        utils.showNotify('雲端同步失敗，稍後自動重試','error');
+        savePendingUpload();
+        if(e && (e.code==='PERMISSION_DENIED' || /permission/i.test(e.message||''))) utils.showNotify('無權限儲存，請確認登入帳號','error');
+        else utils.showNotify('雲端同步失敗，已保留未上傳修改，稍後自動重試','error');
         clearTimeout(cloudRetryTimer);
         cloudRetryTimer = setTimeout(()=>{ if(firebaseDB) uploadToFirebase(); }, 5000);
     }finally{
@@ -1168,6 +1255,8 @@ async function uploadToFirebase(){
 
 // ---- 預設值補齊 ----
 function ensureDefaults(){
+    appState.categories = normalizeCategories(appState.categories);
+    appState.records = toArray(appState.records); appState.accountBooks = toArray(appState.accountBooks); appState.categoriesOrder = toArray(appState.categoriesOrder);
     if(!appState.categories || Object.keys(appState.categories).length === 0){
         appState.categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
     }
@@ -1184,21 +1273,22 @@ function ensureDefaults(){
 
 // ---- 雲端資料套用（雲端為唯一資料來源） ----
 function applyCloudData(cloud){
-    appState.records = Array.isArray(cloud.records) ? cloud.records : [];
+    cloud = normalizeCloudData(cloud); cloudLastSync = cloud.lastSync || cloudLastSync;
+    appState.records = cloud.records;
     appState.categories = (cloud.categories && Object.keys(cloud.categories).length)
         ? cloud.categories
         : JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
-    appState.categoriesOrder = Array.isArray(cloud.categoriesOrder) ? cloud.categoriesOrder.slice() : [];
+    appState.categoriesOrder = cloud.categoriesOrder.slice();
     initCategoriesOrder();
-    appState.accountBooks = (Array.isArray(cloud.accountBooks) && cloud.accountBooks.length)
+    appState.accountBooks = (cloud.accountBooks.length)
         ? cloud.accountBooks
         : [{id:'default_book',name:'預設帳本',purpose:'系統自動建立',currency:'TWD',initialBalance:0,createdAt:new Date().toISOString()}];
 }
 
 // ---- 合併雲端與記憶體資料（僅用於「連線中」的會話，例如中途設定雲端） ----
-function mergeCloudData(cloud){
+function mergeCloudData(cloud){ cloud = normalizeCloudData(cloud);
     const localMap = new Map(appState.records.map(r=>[r.id, r]));
-    (cloud.records||[]).forEach(cr=>{
+    cloud.records.forEach(cr=>{
         const lr = localMap.get(cr.id);
         if(!lr){ localMap.set(cr.id, cr); return; }
         const ct = cr.updatedAt ? new Date(cr.updatedAt).getTime() : 0;
@@ -1213,7 +1303,7 @@ function mergeCloudData(cloud){
         if(!appState.categories[k]) appState.categories[k] = cloudCats[k].slice();
         else cloudCats[k].forEach(s=>{ if(!appState.categories[k].includes(s)) appState.categories[k].push(s); });
     });
-    if(Array.isArray(cloud.categoriesOrder)){
+    if(cloud.categoriesOrder.length){
         cloud.categoriesOrder.forEach(c=>{
             if(appState.categories[c] && !appState.categoriesOrder.includes(c)) appState.categoriesOrder.push(c);
         });
@@ -1221,7 +1311,7 @@ function mergeCloudData(cloud){
     initCategoriesOrder();
 
     const bookIds = new Set(appState.accountBooks.map(b=>b.id));
-    (cloud.accountBooks||[]).forEach(b=>{ if(!bookIds.has(b.id)) appState.accountBooks.push(b); });
+    cloud.accountBooks.forEach(b=>{ if(!bookIds.has(b.id)) appState.accountBooks.push(b); });
 }
 
 // ---- 重新渲染全部畫面 ----
@@ -1238,6 +1328,7 @@ function refreshAllUI(){
 // ---- 啟動時：自動下載雲端資料（本機不讀取任何快取） ----
 async function autoDownloadFromCloud(silent = false){
     if(!firebaseDB){ hideLoading(); return; }
+    if(!isAllowedUser(currentUser)){ hideLoading(); showAuthGate('請先登入管理者帳號'); return; }
     setCloudIcon('syncing');
     try{
         const snap = await firebaseDB.ref(appState.firebasePath).once('value');
@@ -1266,7 +1357,7 @@ async function autoDownloadFromCloud(silent = false){
     }catch(e){
         setCloudIcon('off');
         console.error(e);
-        showLoadingError('雲端載入失敗：' + (e.message || '未知錯誤'));
+        showLoadingError((e && (e.code==='PERMISSION_DENIED'||/permission/i.test(e.message||''))) ? '無權限讀取雲端資料，請確認登入帳號' : '雲端載入失敗：' + (e.message || '未知錯誤'));
     }
 }
 
@@ -1282,7 +1373,7 @@ async function clearFirebaseData(){
             ensureDefaults();
             refreshAllUI();
             utils.showNotify('雲端資料已清空','success');
-        }catch(e){ utils.showNotify('清空失敗: '+e.message,'error'); }
+        }catch(e){ utils.showNotify((e&&(e.code==='PERMISSION_DENIED'||/permission/i.test(e.message||'')))?'無權限清空雲端資料':'清空失敗: '+e.message,'error'); }
     }
 }
 function handleDisconnectFirebase(){
@@ -1316,10 +1407,16 @@ async function handleSaveFirebaseSettings(){
         await resetFirebase();
         const ok = initFirebase();
         if(ok){
-            document.getElementById('syncStatus').innerHTML='🔄 同步中... <span class="spinner"></span>';
-            await autoDownloadFromCloud(true);
-            document.getElementById('syncStatus').innerHTML='✅ 已連線並完成同步';
-            utils.showNotify('已連線，之後將自動同步','success');
+            if(isAllowedUser(currentUser)){
+                document.getElementById('syncStatus').innerHTML='🔄 同步中... <span class="spinner"></span>';
+                dataLoadedOnce=true;
+                await autoDownloadFromCloud(true);
+                document.getElementById('syncStatus').innerHTML='✅ 已連線並完成同步';
+                utils.showNotify('已連線，之後將自動同步','success');
+            } else {
+                document.getElementById('syncStatus').innerHTML='✅ 設定已儲存，請登入管理者帳號';
+                showAuthGate('');
+            }
             document.getElementById('cloudModal').classList.remove('show');
         }
     }catch(e){
@@ -1516,11 +1613,8 @@ function addSubCategory() {
 }
 function escapeHtml(str) {
     if (str === null || str === undefined) return '';
-    return String(str).replace(/[&<>]/g, function(m) {
-        if (m === '&') return '&amp;';
-        if (m === '<') return '&lt;';
-        if (m === '>') return '&gt;';
-        return m;
+    return String(str).replace(/[&<>"']/g, function(m) {
+        return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m];
     });
 }
 
@@ -1603,6 +1697,9 @@ function initEvents() {
         document.getElementById('cloudModal').classList.add('show');
     };
     document.getElementById('cloudSyncBtn').addEventListener('click',openCloudModal);
+    document.getElementById('googleLoginBtn').addEventListener('click',googleLogin);
+    document.getElementById('authGateSettingsBtn').addEventListener('click',openCloudModal);
+    document.getElementById('logoutBtn').addEventListener('click',async()=>{ if(loadPendingUpload() && !confirm('有未上傳修改，登出後仍會保留在本機待上傳。確定登出？')) return; try{ await firebaseAuth.signOut(); }catch(e){} });
     document.getElementById('openCloudFromBannerBtn').addEventListener('click',openCloudModal);
     document.getElementById('saveFirebaseSettingsBtn').addEventListener('click',handleSaveFirebaseSettings);
     document.getElementById('syncNowBtn').addEventListener('click',()=>autoDownloadFromCloud(false));
@@ -1629,10 +1726,11 @@ function initEvents() {
             try{
                 let d=JSON.parse(evt.target.result);
                 if(confirm('匯入並覆蓋目前資料（含雲端）？')){
-                    appState.records=d.records||[];
-                    appState.categories=d.categories||JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
-                    appState.categoriesOrder=d.categoriesOrder||[];
-                    appState.accountBooks=d.accountBooks||[];
+                    const nd=normalizeCloudData(d);
+                    appState.records=nd.records;
+                    appState.categories=Object.keys(nd.categories).length?nd.categories:JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
+                    appState.categoriesOrder=nd.categoriesOrder;
+                    appState.accountBooks=nd.accountBooks;
                     ensureDefaults();
                     refreshAllUI();
                     uploadToFirebase();
@@ -1648,8 +1746,8 @@ function initEvents() {
     });
 
     // 網路狀態
-    window.addEventListener('online', ()=>{ if(firebaseDB){ utils.showNotify('網路恢復，同步中…'); uploadToFirebase(); } });
-    window.addEventListener('offline', ()=>{ setCloudIcon('off'); utils.showNotify('網路已斷線','error'); });
+    window.addEventListener('online', ()=>{ if(firebaseDB && isAllowedUser(currentUser)){ utils.showNotify('網路恢復，同步中…'); flushPendingUpload().then(()=>{ if(!loadPendingUpload()) uploadToFirebase(); }); } });
+    window.addEventListener('offline', ()=>{ setCloudIcon('off'); setSaveStatus('● 離線中，修改將待上傳'); utils.showNotify('網路已斷線','error'); });
 }
 
 // ============================================================
@@ -1679,13 +1777,18 @@ function initApp(){
     // ★ 啟動即自動連線並下載雲端資料（唯一資料來源）
     if(appState.firebaseConfig){
         if(initFirebase()){
-            showLoading('正在從雲端載入資料…');
-            autoDownloadFromCloud(true);
+            showAuthGate('');
+            showLoading('正在確認登入狀態…');
+            setTimeout(()=>{ if(!currentUser) hideLoading(); }, 3000);
         } else {
             utils.showNotify('Firebase 設定錯誤，請重新設定','error');
             updateNoCloudBanner();
         }
+    } else {
+        document.getElementById('authGateDesc').textContent='尚未設定 Firebase，請先完成雲端設定，再登入管理者帳號';
+        showAuthGate('');
     }
+    if(loadPendingUpload()) setSaveStatus('● 有未上傳修改，登入後自動補傳');
 }
 initApp();
 </script>
